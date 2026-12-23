@@ -5,12 +5,12 @@ import { PayPlugTrigger } from '../nodes/PayPlugTrigger/PayPlugTrigger.node';
 let res: { status: ReturnType<typeof vi.fn>; end: ReturnType<typeof vi.fn> };
 const node = { name: 'PayPlug Trigger', type: 'n8n-nodes-payplug.payPlugTrigger', typeVersion: 1, position: [0, 0] as [number, number], parameters: {} };
 
-type Options = { events?: string[]; onlyPaid?: boolean };
+type Options = { events?: string[]; onlyPaid?: boolean; rawBody?: string };
 
-function run(body: unknown, lookup: () => Promise<unknown> = paidPayment, { events = ['payment', 'refund'], onlyPaid = false }: Options = {}) {
+function run(body: unknown, lookup: () => Promise<unknown> = paidPayment, { events = ['payment', 'refund'], onlyPaid = false, rawBody }: Options = {}) {
 	const http = vi.fn(lookup);
 	const ctx = {
-		getRequestObject: () => ({ body }),
+		getRequestObject: () => (rawBody === undefined ? { body } : { body: {}, rawBody: Buffer.from(rawBody) }),
 		getResponseObject: () => res,
 		getNodeParameter: (name: string) => (name === 'events' ? events : name === 'options' ? { onlyPaid } : undefined),
 		getNode: () => node,
@@ -55,7 +55,7 @@ describe('PayPlugTrigger', () => {
 			is_paid: true,
 			paid: true,
 			amount: 3300,
-			notification: paymentNotification,
+			received_notification: paymentNotification,
 		});
 	});
 
@@ -63,7 +63,25 @@ describe('PayPlugTrigger', () => {
 		const { result, http } = run(refundNotification, refund);
 		const data = await result;
 		expect(http.mock.calls[0][1]).toMatchObject({ url: 'https://api.payplug.com/v1/payments/pay_5iHMDxy4/refunds/re_3NxGqPf' });
-		expect(data.workflowData?.[0][0].json).toMatchObject({ object: 'refund', amount: 308, notification: refundNotification });
+		expect(data.workflowData?.[0][0].json).toMatchObject({ object: 'refund', amount: 308, received_notification: refundNotification });
+	});
+
+	it("keeps PayPlug's own notification field of the payment", async () => {
+		const data = await run(paymentNotification, async () => ({
+			...(await paidPayment()),
+			notification: { url: 'https://n8n.example/webhook', response_code: 200 },
+		})).result;
+		expect(data.workflowData?.[0][0].json.notification).toEqual({ url: 'https://n8n.example/webhook', response_code: 200 });
+	});
+
+	it('does not pass on an unchecked payment_id for payments', async () => {
+		const data = await run({ ...paymentNotification, payment_id: 'anything' }).result;
+		expect(data.workflowData?.[0][0].json.received_notification).toEqual(paymentNotification);
+	});
+
+	it('reads the raw body when n8n did not parse it', async () => {
+		const data = await run(undefined, paidPayment, { rawBody: JSON.stringify(paymentNotification) }).result;
+		expect(data.workflowData?.[0][0].json).toMatchObject({ paid: true });
 	});
 
 	it('reads a JSON string body', async () => {

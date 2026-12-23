@@ -17,7 +17,7 @@ An [n8n](https://n8n.io) community node for [PayPlug](https://www.payplug.com), 
 
 ## Installation
 
-Requires a recent n8n (1.x or newer) with community nodes enabled.
+Requires **n8n 1.85 or newer** with community nodes enabled.
 
 In n8n, go to **Settings → Community Nodes → Install** and enter `n8n-nodes-payplug`.
 See the [n8n community nodes guide](https://docs.n8n.io/integrations/community-nodes/installation/) for details.
@@ -29,13 +29,13 @@ See the [n8n community nodes guide](https://docs.n8n.io/integrations/community-n
 
 PayPlug has one API address for test and live payments: the key decides. A legacy secret key (`sk_test_…` or `sk_live_…`) also works, but PayPlug says these will stop working in the coming months, so prefer an API key.
 
-The connection test lists one payment. A wrong key fails it with PayPlug's message, *"The API key you provided (…) is not valid."*
+The connection test lists one payment. PayPlug refuses a wrong key (HTTP 401), which fails the test with PayPlug's message.
 
 The node sends `PayPlug-Version: 2019-08-06`, the current version of the PayPlug API.
 
 ## Operations
 
-All amounts are typed in **euros** and sent to PayPlug in cents, exactly (`42.07` → `4207`). At most 2 decimals. PayPlug only supports EUR.
+All amounts are typed in **euros** and sent to PayPlug in cents, exactly (`42.07` → `4207`). At most 2 decimals; an amount computed in an expression, such as `{{ $json.price * $json.quantity }}`, is rounded to the cent when the difference is only floating-point noise. PayPlug only supports EUR.
 
 ### Payment → Create
 
@@ -56,7 +56,7 @@ Options:
 - **Description:** shown to the customer, up to 80 characters.
 - **Force 3-D Secure** and **Metadata** (your own key-value data).
 
-Input is checked before PayPlug is called, so a typo fails fast with a message naming the field. Errors from PayPlug show its own message, and for invalid parameters the details, for example *"billing.email: …"*.
+Input is checked before PayPlug is called, so a typo fails fast with a message naming the field. Errors from PayPlug show its own message, and for invalid parameters the details, for example *"billing.email: …"*. With **Continue On Fail**, the item gets `error` and `description` with the same text.
 
 ### Payment → Get
 
@@ -70,6 +70,8 @@ Cancels a payment that is not paid yet, so its link can no longer be used.
 
 Refunds a payment. Leave **Amount** out to refund the whole payment, or set a partial amount (at least 0.10 EUR). Metadata is optional.
 
+PayPlug sometimes accepts a refund for longer processing (HTTP 202). If its answer is then not a refund, the node returns `accepted: true` with the `payment_id` and PayPlug's answer, instead of an error. Check the refund later with **Payment → Get** (`amount_refunded`), and don't retry it, or you may refund twice.
+
 ### Refund → Get
 
 Returns a refund of a payment, by payment ID and refund ID.
@@ -82,11 +84,11 @@ Returns a refund of a payment, by payment ID and refund ID.
 2. In **PayPlug → Payment → Create**, paste it into **Options → Notification URL**.
 3. Activate the workflow.
 
-PayPlug's notification only says which object changed, and it is not signed. As PayPlug advises, the trigger **fetches the payment or refund with your credential** and starts the workflow with what PayPlug returns. Only objects of your PayPlug account start the workflow, and a forged notification cannot fake a status.
+PayPlug's notification only says which object changed, and it is not signed. As PayPlug advises, the trigger **fetches the payment or refund with your credential** and starts the workflow with what PayPlug returns. Only objects of your PayPlug account start the workflow, and a forged notification cannot fake a status. Payments keep PayPlug's own `notification` field (the URL and PayPlug's last delivery result).
 
 | Situation | Response to PayPlug | Workflow |
 |---|---|---|
-| Payment or refund found | 200 | Runs with the object, `paid` for payments, and `notification` (what was received) |
+| Payment or refund found | 200 | Runs with the object, `paid` for payments, and `received_notification` (what was received) |
 | Not a payment or refund, a malformed ID, or an event you didn't select | 200 | Does not run |
 | PayPlug does not know the object | 200 | Does not run |
 | The notification doesn't match the object PayPlug returns (ID, payment or test/live mode) | 200 | Does not run |

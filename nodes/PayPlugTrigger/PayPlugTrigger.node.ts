@@ -115,7 +115,10 @@ export class PayPlugTrigger implements INodeType {
 			return { noWebhookResponse: true };
 		};
 
-		const body = readBody(this.getRequestObject().body);
+		const request = this.getRequestObject();
+		let body = readBody(request.body);
+		// Without a JSON content type n8n leaves the body unparsed.
+		if (Object.keys(body).length === 0 && request.rawBody) body = readBody(request.rawBody.toString());
 		const object = idOf(body.object);
 		const id = idOf(body.id);
 		const paymentId = idOf(body.payment_id);
@@ -152,9 +155,10 @@ export class PayPlugTrigger implements INodeType {
 		const { onlyPaid = false } = this.getNodeParameter('options', {}) as { onlyPaid?: boolean };
 		if (onlyPaid && object === 'payment' && found.paid !== true) return ignore();
 
-		const notification: IDataObject = { id, object };
-		if (paymentId) notification.payment_id = paymentId;
-		if (typeof body.is_live === 'boolean') notification.is_live = body.is_live;
-		return { workflowData: [this.helpers.returnJsonArray([{ ...found, notification }])] };
+		// Kept apart from PayPlug's own `notification` field of payments.
+		const received: IDataObject = { id, object };
+		if (object === 'refund') received.payment_id = paymentId;
+		if (typeof body.is_live === 'boolean') received.is_live = body.is_live;
+		return { workflowData: [this.helpers.returnJsonArray([{ ...found, received_notification: received }])] };
 	}
 }

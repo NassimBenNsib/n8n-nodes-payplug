@@ -54,14 +54,26 @@ function fail(message: string): never {
 	throw new Error(`PayPlug: ${message}`);
 }
 
-/** Euros to cents, exactly (no floating-point drift), at most 2 decimals. */
+/**
+ * Euros to cents, exactly, at most 2 decimals. Numbers computed in expressions
+ * (0.1 + 0.2) carry floating-point noise, which is rounded away; a real third
+ * decimal is refused. Strings must be plain decimals such as "42.07".
+ */
 export function toCents(value: unknown): number {
+	if (typeof value === 'number') {
+		if (!Number.isFinite(value)) fail('amount must be a number');
+		const cents = value * 100;
+		const rounded = Math.round(cents);
+		if (Math.abs(cents - rounded) > 1e-6) fail('amount can have at most 2 decimals');
+		return rounded;
+	}
 	const text = String(value ?? '').trim();
-	const euros = Number(text);
-	if (text === '' || !Number.isFinite(euros)) fail('amount must be a number');
-	const cents = Number(`${text}e2`);
-	if (!Number.isInteger(cents)) fail('amount can have at most 2 decimals');
-	return cents;
+	const match = /^(-?)(\d+)(?:\.(\d+))?$/.exec(text);
+	if (!match) fail('amount must be a number');
+	const [, sign, whole, decimals = ''] = match;
+	if (decimals.length > 2) fail('amount can have at most 2 decimals');
+	const cents = Number(whole) * 100 + Number(decimals.padEnd(2, '0'));
+	return sign === '-' ? -cents : cents;
 }
 
 function text(label: string, value: unknown, max: number, required = false): string {
@@ -87,8 +99,8 @@ function metadataObject(metadata: Metadata | undefined): IDataObject | undefined
 	for (const entry of metadata?.values ?? []) {
 		const key = String(entry.key ?? '').trim();
 		if (key === '') continue;
-		if (key in result) fail(`metadata key "${key}" is used twice`);
-		result[key] = String(entry.value ?? '');
+		if (Object.prototype.hasOwnProperty.call(result, key)) fail(`metadata key "${key}" is used twice`);
+		Object.defineProperty(result, key, { value: String(entry.value ?? ''), enumerable: true, writable: true, configurable: true });
 	}
 	return Object.keys(result).length > 0 ? result : undefined;
 }
@@ -207,6 +219,7 @@ function flatten(details: unknown, prefix = ''): string[] {
 export function errorMessage(body: unknown): { message: string; description: string | undefined } | undefined {
 	if (!isObject(body) || body.object !== 'error') return undefined;
 	const lines = flatten(body.details);
+	if (lines.length === 0 && typeof body.id === 'string' && body.id !== '') lines.push(`PayPlug error ID: ${body.id}`);
 	return {
 		message: `PayPlug: ${String(body.message ?? 'request refused')}`,
 		description: lines.length > 0 ? lines.join('\n') : undefined,

@@ -33,10 +33,13 @@ export async function payPlugRequest(
 		const status = errorStatus(error);
 		// Built from PayPlug's body: re-wrapping the caught NodeApiError would hand
 		// back the original and drop this message.
-		throw new NodeApiError(this.getNode(), response as JsonObject, {
+		const apiError = new NodeApiError(this.getNode(), response as JsonObject, {
 			message: parsed.message,
 			description: parsed.description,
 			httpCode: status === undefined ? undefined : String(status),
 		});
+		// Without a description NodeApiError repeats PayPlug's message there.
+		apiError.description = parsed.description ?? null;
+		throw apiError;
 	}
 }

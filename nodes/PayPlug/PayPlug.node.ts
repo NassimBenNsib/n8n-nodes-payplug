@@ -326,7 +326,13 @@ export class PayPlug implements INodeType {
 					const path = local(() => `${paymentPath(paymentId)}/refunds`);
 					const body = local(() => buildRefundBody(this.getNodeParameter('refundOptions', i, {}) as RefundInput));
 					const response = await payPlugRequest.call(this, 'POST', path, body);
-					json = local(() => checkObject(response, 'refund'));
+					// PayPlug may answer 202 (accepted, still processing) without a refund
+					// object. Errors were thrown already, so report it as accepted: failing
+					// here would invite a retry and a second refund.
+					json =
+						typeof response === 'object' && response !== null && (response as IDataObject).object === 'refund'
+							? (response as IDataObject)
+							: { accepted: true, payment_id: String(paymentId).trim(), response: (response ?? null) as IDataObject };
 				} else if (resource === 'refund' && operation === 'get') {
 					const path = local(() => refundPath(this.getNodeParameter('paymentId', i), this.getNodeParameter('refundId', i)));
 					const response = await payPlugRequest.call(this, 'GET', path);
@@ -337,7 +343,10 @@ export class PayPlug implements INodeType {
 				results.push({ json, pairedItem: { item: i } });
 			} catch (error) {
 				if (this.continueOnFail()) {
-					results.push({ json: { error: (error as Error).message }, pairedItem: { item: i } });
+					const json: IDataObject = { error: (error as Error).message };
+					const description = (error as NodeApiError).description;
+					if (typeof description === 'string' && description !== '') json.description = description;
+					results.push({ json, pairedItem: { item: i } });
 					continue;
 				}
 				// Both constructors hand back an error that is already of their type.

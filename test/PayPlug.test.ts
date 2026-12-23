@@ -82,9 +82,9 @@ describe('PayPlug node: payment', () => {
 		});
 	});
 
-	it('shows a rejected key clearly', async () => {
-		const { result } = run(create, httpError(401, { object: 'error', message: 'The API key you provided (***id) is not valid.' }));
-		await expect(result).rejects.toThrow('PayPlug: The API key you provided (***id) is not valid.');
+	it('shows a rejected key clearly, without repeating the message', async () => {
+		const { result } = run(create, httpError(401, { object: 'error', message: 'Invalid key.', id: 'err_1' }));
+		await expect(result).rejects.toMatchObject({ message: 'PayPlug: Invalid key.', description: 'PayPlug error ID: err_1' });
 	});
 
 	it('passes on network errors', async () => {
@@ -125,6 +125,16 @@ describe('PayPlug node: payment', () => {
 		const [[item]] = await result;
 		expect(item.json.error).toMatch(/0\.30/);
 	});
+
+	it('keeps the parameter details with continue on fail', async () => {
+		const { result } = run(
+			create,
+			httpError(400, { object: 'error', message: 'Wrong or missing parameters (see details).', details: { amount: 'Too low.' } }),
+			true,
+		);
+		const [[item]] = await result;
+		expect(item.json).toEqual({ error: 'PayPlug: Wrong or missing parameters (see details).', description: 'amount: Too low.' });
+	});
 });
 
 describe('PayPlug node: refund', () => {
@@ -148,6 +158,20 @@ describe('PayPlug node: refund', () => {
 		const { result, http } = run({ resource: 'refund', operation: 'create', paymentId: 'pay_1', refundOptions: {} }, async () => refund);
 		await result;
 		expect(http.mock.calls[0][1]).toMatchObject({ body: {} });
+	});
+
+	it('reports an accepted refund that PayPlug is still processing (HTTP 202) instead of failing', async () => {
+		const { result } = run({ resource: 'refund', operation: 'create', paymentId: 'pay_1', refundOptions: {} }, async () => ({}));
+		const [[item]] = await result;
+		expect(item.json).toEqual({ accepted: true, payment_id: 'pay_1', response: {} });
+	});
+
+	it('still fails on an error body when creating a refund', async () => {
+		const { result } = run(
+			{ resource: 'refund', operation: 'create', paymentId: 'pay_1', refundOptions: {} },
+			httpError(400, { object: 'error', message: 'Refund not allowed.' }),
+		);
+		await expect(result).rejects.toThrow('PayPlug: Refund not allowed.');
 	});
 
 	it('gets a refund', async () => {

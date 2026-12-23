@@ -39,8 +39,8 @@ export class PayPlugApi implements ICredentialType {
 		},
 	};
 
-	// Lists at most one payment. PayPlug answers a wrong key with HTTP 401
-	// "The API key you provided (…) is not valid.", which fails the test.
+	// Lists at most one payment. PayPlug answers a wrong key with HTTP 401,
+	// which fails the test.
 	test: ICredentialTestRequest = {
 		request: {
 			baseURL: BASE_URL,

@@ -28,6 +28,20 @@ describe('toCents', () => {
 		expect(toCents(19.99)).toBe(1999);
 		expect(toCents('12.5')).toBe(1250);
 	});
+	it('rounds the floating-point noise of computed amounts', () => {
+		expect(toCents(0.1 + 0.2)).toBe(30);
+		expect(toCents(1.1 * 3)).toBe(330);
+		expect(toCents(19.99 * 3)).toBe(5997);
+	});
+	it('still rejects real third decimals from expressions', () => {
+		expect(() => toCents(100 / 3)).toThrow(/2 decimals/);
+	});
+	it('reads only plain decimal strings', () => {
+		expect(() => toCents('0x10')).toThrow(/number/);
+		expect(() => toCents('1e3')).toThrow(/number/);
+		expect(() => toCents('1.234')).toThrow(/2 decimals/);
+		expect(toCents('7')).toBe(700);
+	});
 	it('rejects more than 2 decimals and non-numbers', () => {
 		expect(() => toCents(1.005)).toThrow(/2 decimals/);
 		expect(() => toCents(Number.NaN)).toThrow(/number/);
@@ -134,6 +148,13 @@ describe('buildPaymentBody', () => {
 	it('needs a mobile number to send the link by SMS', () => {
 		expect(() => buildPaymentBody(input({ options: { sentBy: 'SMS' } }))).toThrow(/mobile phone/i);
 		expect(buildPaymentBody(input({ options: { sentBy: 'EMAIL' } })).hosted_payment).toEqual({ sent_by: 'EMAIL' });
+	});
+
+	it('accepts metadata keys named like object built-ins', () => {
+		expect(
+			buildPaymentBody(input({ options: { metadata: { values: [{ key: 'constructor', value: '1' }, { key: 'toString', value: '2' }] } } }))
+				.metadata,
+		).toEqual({ constructor: '1', toString: '2' });
 	});
 
 	it('skips empty metadata keys and rejects duplicates', () => {
